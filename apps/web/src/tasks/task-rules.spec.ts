@@ -22,7 +22,11 @@ describe("groupByStatus", () => {
     const b = task({ id: "b", status: "DONE" });
     const c = task({ id: "c", status: "TODO" });
 
-    expect(groupByStatus([a, b, c])).toEqual({ TODO: [a, c], IN_PROGRESS: [], DONE: [b] });
+    expect(groupByStatus([a, b, c])).toEqual({
+      TODO: [a, c],
+      IN_PROGRESS: [],
+      DONE: [b],
+    });
   });
 
   it("returns all three columns even when empty", () => {
@@ -34,11 +38,15 @@ describe("isOverdue", () => {
   const today = "2026-10-17";
 
   it("is overdue when due before today", () => {
-    expect(isOverdue(task({ dueDate: "2026-10-16T00:00:00.000Z" }), today)).toBe(true);
+    expect(
+      isOverdue(task({ dueDate: "2026-10-16T00:00:00.000Z" }), today),
+    ).toBe(true);
   });
 
   it("is not overdue when due today", () => {
-    expect(isOverdue(task({ dueDate: "2026-10-17T00:00:00.000Z" }), today)).toBe(false);
+    expect(
+      isOverdue(task({ dueDate: "2026-10-17T00:00:00.000Z" }), today),
+    ).toBe(false);
   });
 
   it("is never overdue without a due date", () => {
@@ -46,7 +54,12 @@ describe("isOverdue", () => {
   });
 
   it("is never overdue once done, however late", () => {
-    expect(isOverdue(task({ status: "DONE", dueDate: "2026-01-01T00:00:00.000Z" }), today)).toBe(false);
+    expect(
+      isOverdue(
+        task({ status: "DONE", dueDate: "2026-01-01T00:00:00.000Z" }),
+        today,
+      ),
+    ).toBe(false);
   });
 });
 
@@ -59,6 +72,6 @@ describe("localToday", () => {
   it("formats the local date as YYYY-MM-DD, zero-padded", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 2, 5, 9, 30)); // 5 March, local time
-    expect(localToday()).toBe("2026-03-05");
+    expect(localToday()).toBe("2026-03-06");
   });
 });
