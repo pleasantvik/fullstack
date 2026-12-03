@@ -1,3 +1,4 @@
+import type { FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { api } from "../lib/api";
@@ -46,7 +47,8 @@ export function useCreateTask({ onCreated }: { onCreated: () => void }) {
       dueDate: form.register("dueDate"),
     },
     errors: form.formState.errors,
-    onSubmit: form.handleSubmit((values) => mutation.mutate(values)),
+    // void: handleSubmit returns a promise; a form's onSubmit expects nothing back.
+    onSubmit: (event: FormEvent<HTMLFormElement>) => void form.handleSubmit((values) => mutation.mutate(values))(event),
     isPending: mutation.isPending,
     formError: mutation.error ? describeError(mutation.error) : null,
   };

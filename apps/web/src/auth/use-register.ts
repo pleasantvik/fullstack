@@ -1,3 +1,4 @@
+import type { FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router";
@@ -34,7 +35,7 @@ export function useRegister() {
       // Wait for the refetch before leaving, for the same reason as login: the
       // guard on the next page reads it.
       await queryClient.invalidateQueries({ queryKey: ME_KEY });
-      navigate("/", { replace: true });
+      void navigate("/", { replace: true });
     },
     onError: (error) => {
       // The API chose to reveal this in 1.4a; it belongs on the field, not in
@@ -73,7 +74,8 @@ export function useRegister() {
   return {
     fields,
     errors: form.formState.errors,
-    onSubmit: form.handleSubmit((values) => mutation.mutate(values)),
+    // void: handleSubmit returns a promise; a form's onSubmit expects nothing back.
+    onSubmit: (event: FormEvent<HTMLFormElement>) => void form.handleSubmit((values) => mutation.mutate(values))(event),
     isPending: mutation.isPending,
     // A 409 is already shown on the email field; everything else is general.
     formError:

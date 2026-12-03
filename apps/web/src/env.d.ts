@@ -5,7 +5,6 @@ interface ViteTypeOptions {
   strictImportMetaEnv: unknown;
 }
 
-// Every VITE_* variable the app reads - none today: the API address is a
-// relative /api (ADR 0010). Each would be public, inlined into the bundle as
-// plain text, and baked in per build. Prefer not to add one.
-interface ImportMetaEnv {}
+// No VITE_* variables today: the API address is a relative /api (ADR 0010).
+// To add one, declare it in an `interface ImportMetaEnv` here - and remember it
+// is public, inlined into the bundle, and baked in per build.

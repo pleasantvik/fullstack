@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type FormEvent, useState } from "react";
 import { useForm } from "react-hook-form";
 import { api } from "../lib/api";
 import { describeError } from "../lib/describe-error";
@@ -60,12 +60,13 @@ export function useEditTask(task: Task, { onSaved }: { onSaved: () => void }) {
       dueDate: form.register("dueDate"),
     },
     errors: form.formState.errors,
-    onSubmit: form.handleSubmit((values) => {
+    // void: handleSubmit returns a promise; a form's onSubmit expects nothing back.
+    onSubmit: (event: FormEvent<HTMLFormElement>) => void form.handleSubmit((values) => {
       const patch = toPatch(values, initial);
       // Nothing changed: no request, just close.
       if (Object.keys(patch).length === 0) onSaved();
       else mutation.mutate(patch);
-    }),
+    })(event),
     isPending: mutation.isPending,
     formError: mutation.error ? describeError(mutation.error) : null,
   };

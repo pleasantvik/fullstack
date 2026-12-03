@@ -75,7 +75,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
-    const tokens = await this.auth.refresh(req.cookies[REFRESH_COOKIE]);
+    const tokens = await this.auth.refresh(refreshCookie(req));
     setAuthCookies(res, tokens, this.cookieSettings());
   }
 
@@ -88,7 +88,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
-    await this.auth.logout(req.cookies[REFRESH_COOKIE]);
+    await this.auth.logout(refreshCookie(req));
     clearAuthCookies(res, this.config.get("COOKIE_SECURE", { infer: true }));
   }
 
@@ -112,4 +112,13 @@ export class AuthController {
       secure: this.config.get("COOKIE_SECURE", { infer: true }),
     };
   }
+}
+
+// cookie-parser turns a value starting with "j:" into parsed JSON, so a cookie
+// can arrive as an object - which crashed token hashing with a 500. Anything but
+// a string is treated exactly like no cookie: refresh answers 401, logout has
+// nothing to revoke.
+function refreshCookie(req: Request): string | undefined {
+  const cookie: unknown = req.cookies[REFRESH_COOKIE];
+  return typeof cookie === "string" ? cookie : undefined;
 }

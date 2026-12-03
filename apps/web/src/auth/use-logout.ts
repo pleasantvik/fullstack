@@ -18,7 +18,7 @@ export function useLogout() {
       // Then seed "anonymous". Order matters: the other way round, clear()
       // deletes this too, and every still-mounted query asks the server again.
       queryClient.setQueryData(ME_KEY, null);
-      navigate("/login", { replace: true });
+      void navigate("/login", { replace: true });
     },
   });
 

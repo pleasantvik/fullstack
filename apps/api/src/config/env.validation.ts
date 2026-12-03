@@ -105,7 +105,7 @@ export class EnvironmentVariables {
   // Reads the raw string rather than relying on implicit conversion, which would
   // turn "false" into true. And only the exact string "false" disables it - a
   // typo, an empty value or an absent variable all stay secure.
-  @Transform(({ obj }) => obj.COOKIE_SECURE !== "false")
+  @Transform(({ obj }: { obj: Record<string, unknown> }) => obj.COOKIE_SECURE !== "false")
   @IsBoolean()
   COOKIE_SECURE: boolean = true;
 }
