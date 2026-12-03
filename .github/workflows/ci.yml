@@ -1,0 +1,73 @@
+# Runs on every pull request to main, on a fresh runner each time: anything the
+# repo assumes but doesn't contain fails here, before the merge (1.7g, automated).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# A new push to the same PR cancels the run still going for the previous one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Read the code, nothing else. Publishing images (1.8d) asks for more, in its
+# own workflow.
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Version from package.json's packageManager field (pnpm 11.24.0 + hash).
+      # Before setup-node, whose pnpm cache needs pnpm to exist.
+      - uses: pnpm/action-setup@v4
+
+      # Node from .nvmrc; caches pnpm's store keyed on pnpm-lock.yaml.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # The generated client is gitignored; the API's type-check and tests import
+      # it. Locally it exists because it was generated once - here nothing does.
+      # generate never connects; prisma.config.ts only needs the variable set.
+      - name: Generate Prisma client
+        run: pnpm --filter api exec prisma generate
+        env:
+          DATABASE_URL: postgresql://placeholder:placeholder@localhost:5432/placeholder
+
+      # Separate steps, so one failure doesn't hide the others.
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  # A Dockerfile can break without any TypeScript changing. Built on the PR -
+  # not only after merge - so main is never the first place it fails. Not pushed.
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        image: [api, web]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Layer cache in GitHub's cache service, one scope per image: 1.7b's layer
+      # order means a code-only change reuses the dependency install.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/${{ matrix.image }}.Dockerfile
+          push: false
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
