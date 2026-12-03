@@ -1752,3 +1752,34 @@ prevents for npm packages. SHA pinning is a follow-up.
 - uses: actions/checkout@v7                                  # moving tag
 - uses: actions/checkout@<40-char-commit-sha> # v7.0.1        # immutable
 ```
+
+### How do you stop a red PR from being merged?
+
+A CI run only *reports*; nothing stops the merge until the branch is protected.
+A ruleset on `main` with **Require status checks to pass** lists the checks by
+name, each pinned to a source (GitHub Actions) so a same-named status from
+another app or the API can't satisfy it. An empty bypass list means the rule
+applies to admins too. One failing required check blocks the merge; the others
+passing does not help.
+
+**In my project (1.8c):** required `checks`, `images (api)`, `images (web)`. A
+throwaway PR with one broken assertion: `checks` red, both images green (a
+Dockerfile build doesn't run tests), Merge button disabled, no bypass box. Trap:
+a check is matched by name - a matrix job reports as `images (<value>)`, and
+renaming a job leaves the old name "Expected - waiting" forever, blocking every
+PR, including the one that renamed it.
+
+### What does "require branches to be up to date" protect against?
+
+A **semantic merge conflict**: two PRs that each pass against the same base,
+merge without a textual conflict, and are broken together. Example: A renames
+`localToday` to `todayLocal`; B adds a new call to `localToday`. Git merges B
+cleanly after A, and `main` no longer type-checks - although both PRs were green.
+The setting forces B to take `main` (merge or rebase) and re-run CI on the
+combined code before merging. Cost: every merge makes other open PRs re-run;
+at scale a **merge queue** does this serially for you.
+
+```text
+✗  A green, B green  → merge A → merge B   → main red (tested separately)
+✓  A green, B green  → merge A → update B, CI on A+B → merge B → main green
+```
