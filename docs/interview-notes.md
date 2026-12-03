@@ -1684,3 +1684,71 @@ never failed may be testing nothing.
 "is not overdue when due today", `expected true to be false` - and passed the
 other six, pinpointing the changed behaviour. Boundaries (today, empty, done)
 are where tests earn their keep.
+
+### What does a CI runner start with, and why does that matter?
+
+Nothing from previous runs: a fresh VM per job, with only the commit checked
+out. Anything the repo assumes but does not contain fails there - which is the
+point (a clean-checkout test on every PR).
+
+**In my project (1.8b):** the generated Prisma client is gitignored, so the
+API's type-check would fail on a runner; the workflow generates it as an
+explicit step, with a placeholder `DATABASE_URL` (generate never connects).
+
+### Why build Docker images in the PR workflow, not only after merge?
+
+A Dockerfile can break without any TypeScript changing - a file excluded from
+the build context, a base image change. If only the post-merge job builds,
+`main` is the first place it fails. Building on the PR (without pushing) keeps
+`main` releasable.
+
+### How do you make CI fast without making it stale?
+
+Cache what is keyed on inputs that change rarely: the package store keyed on
+the lockfile (`actions/setup-node` with `cache: pnpm`), and Docker layers in the
+Actions cache (`cache-to: type=gha,mode=max` - `max` caches every stage's layers,
+not just the final image's). A cache must never decide *what* is built, only
+how fast.
+
+**In my project:** same commit, cold vs warm cache - `images (api)` 2 min 48 s
+→ 19 s, `images (web)` 1 min 44 s → 15 s. Trap: the Actions cache is 10 GB per
+repository with LRU eviction; `mode=max` fills it, and builds quietly slow down.
+
+```yaml
+- uses: actions/setup-node@v7
+  with: { node-version-file: .nvmrc, cache: pnpm }
+- uses: docker/build-push-action@v7
+  with:
+    push: false
+    cache-from: type=gha,scope=api
+    cache-to: type=gha,mode=max,scope=api
+```
+
+### Which workflow settings are worth setting deliberately?
+
+- `permissions: contents: read` - the run's token can read the code, nothing
+  more; publishing workflows ask for more in their own file.
+- `concurrency` with `cancel-in-progress` - a new push cancels the outdated run.
+- `runs-on: ubuntu-24.04`, not `ubuntu-latest` - the environment changes only
+  with a commit.
+- `timeout-minutes` - the default is 6 hours of a hung job.
+- Lint, typecheck and test as separate steps - the PR shows which one failed.
+- A `matrix` for the same job over several inputs (one per image).
+
+### Why do action versions matter for security?
+
+An action is third-party code running with the job's token. `@v7` is a **moving
+tag** - whatever the maintainer last pointed it at; a compromised maintainer
+account can repoint it. Pinning to a full commit SHA (version in a comment) makes
+the reference immutable. Major versions also pick the Node runtime an action
+runs on: GitHub's "Node.js 20 is deprecated" annotation meant moving majors.
+
+**In my project:** moved checkout v4→v7, setup-node v4→v7, pnpm/action-setup
+v4→v6, setup-buildx v3→v4, build-push v6→v7; CI stayed green. `setup-node@v7`
+resolved to a release one day old - the exposure pnpm's release-age guard
+prevents for npm packages. SHA pinning is a follow-up.
+
+```yaml
+- uses: actions/checkout@v7                                  # moving tag
+- uses: actions/checkout@<40-char-commit-sha> # v7.0.1        # immutable
+```
