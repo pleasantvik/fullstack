@@ -1594,3 +1594,93 @@ workspace dependency installed: **1.58 GB, 2 min 19 s** cold build, of which
 77 s was just writing the layers to disk and 27.5 s was `pnpm install` (which
 `COPY . .` re-runs after any change). The web app's files and `node_modules`
 were inside an API image.
+
+---
+
+## 11. Code quality and CI
+
+### What does each check catch that the others don't?
+
+- **Type-checking** - the pieces fit: types line up across calls. Says nothing
+  about behaviour or known bug patterns.
+- **Linting** - code that type-checks but matches a known bug pattern. Type-aware
+  rules (`typescript-eslint`) see types, so they catch floating promises,
+  `any` leaking into typed code, async functions where a callback should be.
+- **Tests** - behaviour: given this input, this output. The only one that knows
+  `isOverdue` should return `false` for a task due today.
+
+None replaces the others. A passing test suite means "nothing I thought of
+broke", not "nothing broke".
+
+### What can a type-aware linter find that `tsc` can't? An example.
+
+**In my project (1.8a):** `req.cookies` is `any`, so `tsc` accepted passing it to
+a function expecting a string. ESLint's `no-unsafe-argument` flagged it.
+cookie-parser parses cookie values starting with `j:` as JSON, so
+`refresh_token=j:{"a":1}` reached token hashing as an **object** -
+`createHash().update()` threw, and anyone could trigger a **500**. Reproduced
+with curl, fixed, and pinned with a regression test.
+
+```ts
+// ✗ any - an object cookie crashes the hash
+await this.auth.refresh(req.cookies[REFRESH_COOKIE]);
+
+// ✓ narrow at the boundary; anything else is "no cookie" → 401
+export function refreshCookie(req: Request): string | undefined {
+  const cookie: unknown = req.cookies[REFRESH_COOKIE];
+  return typeof cookie === "string" ? cookie : undefined;
+}
+```
+
+Other findings: a fetch error body read as `any` (now `unknown` and narrowed),
+promises from `navigate()` and react-hook-form's `handleSubmit` left floating
+(now an explicit `void`).
+
+### What is a floating promise, and how do you mark one as intentional?
+
+A promise nobody awaits, `.catch`es, or deliberately discards. Its rejection is
+unhandled and its ordering is unclear to the next reader. If not waiting is
+intended, say so with `void`:
+
+```ts
+void navigate("/login", { replace: true });           // deliberately not awaited
+onSubmit: (event) => void form.handleSubmit(submit)(event)   // a form expects no return
+```
+
+### Can a "passing" check be silently checking nothing?
+
+Yes. **In my project:** the root script ran `pnpm -r --if-present run typecheck`;
+the API had no `typecheck` script, so `--if-present` skipped it and the command
+passed while checking only the web app. Make each check's scope visible (the
+output lists each package) and give every package the script.
+
+### Why Vitest rather than Jest for a TypeScript ESM project?
+
+Jest needs a transform layer (`ts-jest` or Babel) and extra flags for native ES
+modules with `.js` import specifiers; Vitest handles ESM and TypeScript as-is,
+with a Jest-compatible API (`describe`, `it`, `expect`, `vi`). Trap: Vitest
+compiles with esbuild, which emits no decorator metadata - testing Nest classes
+through dependency injection needs an SWC plugin, or injected services come back
+`undefined`.
+
+### How do you test code that depends on the current time?
+
+Fake timers: fix "now" for the test, restore afterwards, so the test means the
+same thing whenever it runs.
+
+```ts
+vi.useFakeTimers();
+vi.setSystemTime(new Date(2026, 2, 5, 9, 30));   // 5 March, local time
+expect(localToday()).toBe("2026-03-05");
+// afterEach: vi.useRealTimers();
+```
+
+### How do you know a test can actually fail?
+
+Break the code on purpose and watch it fail, then put it back. A test that has
+never failed may be testing nothing.
+
+**In my project:** changing `isOverdue`'s `<` to `<=` failed exactly one test -
+"is not overdue when due today", `expected true to be false` - and passed the
+other six, pinpointing the changed behaviour. Boundaries (today, empty, done)
+are where tests earn their keep.
