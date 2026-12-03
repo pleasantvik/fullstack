@@ -15,7 +15,7 @@ import type { EnvironmentVariables } from "../config/env.validation.js";
 import {
   clearAuthCookies,
   type CookieSettings,
-  REFRESH_COOKIE,
+  refreshCookie,
   setAuthCookies,
 } from "./auth-cookies.js";
 import { AuthService } from "./auth.service.js";
@@ -75,7 +75,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
-    const tokens = await this.auth.refresh(req.cookies[REFRESH_COOKIE]);
+    const tokens = await this.auth.refresh(refreshCookie(req));
     setAuthCookies(res, tokens, this.cookieSettings());
   }
 
@@ -88,7 +88,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
-    await this.auth.logout(req.cookies[REFRESH_COOKIE]);
+    await this.auth.logout(refreshCookie(req));
     clearAuthCookies(res, this.config.get("COOKIE_SECURE", { infer: true }));
   }
 

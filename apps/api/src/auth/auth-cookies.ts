@@ -1,4 +1,4 @@
-import type { CookieOptions, Response } from "express";
+import type { CookieOptions, Request, Response } from "express";
 import ms, { type StringValue } from "ms";
 import { API_PREFIX } from "../api-prefix.js";
 
@@ -52,4 +52,13 @@ export function setAuthCookies(
 export function clearAuthCookies(res: Response, secure: boolean): void {
   res.clearCookie(ACCESS_COOKIE, accessOptions(secure));
   res.clearCookie(REFRESH_COOKIE, refreshOptions(secure));
+}
+
+// cookie-parser turns a value starting with "j:" into parsed JSON, so a cookie
+// can arrive as an object - which crashed token hashing with a 500. Anything but
+// a string is treated exactly like no cookie: refresh answers 401, logout has
+// nothing to revoke.
+export function refreshCookie(req: Request): string | undefined {
+  const cookie: unknown = req.cookies[REFRESH_COOKIE];
+  return typeof cookie === "string" ? cookie : undefined;
 }

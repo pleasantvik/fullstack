@@ -78,10 +78,19 @@ async function request<T>(
   // fetch resolves on 404 and 500. Without this check, an error page's body
   // would be returned to the caller as if it were data.
   if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    const message = Array.isArray(body?.message)
-      ? body.message.join(", ")
-      : (body?.message ?? res.statusText);
+    // unknown, not any: the body is whatever the server (or a proxy in front of
+    // it) sent, so every field is checked before use. Nest sends message as a
+    // string, or as a string[] for validation errors.
+    const body: unknown = await res.json().catch(() => null);
+    const raw =
+      typeof body === "object" && body !== null && "message" in body
+        ? body.message
+        : undefined;
+    const message = Array.isArray(raw)
+      ? raw.filter((part): part is string => typeof part === "string").join(", ")
+      : typeof raw === "string"
+        ? raw
+        : res.statusText;
     // Readable cross-origin only because 1.6b exposed it.
     throw new ApiError(
       res.status,

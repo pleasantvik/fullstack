@@ -1,3 +1,4 @@
+import type { FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { useLocation, useNavigate } from "react-router";
@@ -33,7 +34,8 @@ export function useLogin() {
       // ask again who we are, and wait for the answer before leaving - the
       // guard on the next page reads it.
       await queryClient.invalidateQueries({ queryKey: ME_KEY });
-      navigate(returnTo, { replace: true });
+      // void: navigate returns a promise in the data router; nothing to wait for.
+      void navigate(returnTo, { replace: true });
     },
   });
 
@@ -59,7 +61,8 @@ export function useLogin() {
   return {
     fields,
     errors: form.formState.errors,
-    onSubmit: form.handleSubmit((values) => login.mutate(values)),
+    // void: handleSubmit returns a promise; a form's onSubmit expects nothing back.
+    onSubmit: (event: FormEvent<HTMLFormElement>) => void form.handleSubmit((values) => login.mutate(values))(event),
     isPending: login.isPending,
     formError,
     returnTo,

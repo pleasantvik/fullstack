@@ -9,7 +9,11 @@ export const STATUS_ORDER: TaskStatus[] = ["TODO", "IN_PROGRESS", "DONE"];
 // refetch or an optimistic update can't leave the board disagreeing with it.
 // Measured at 0.124 ms for 100 tasks, so not memoised.
 export function groupByStatus(items: Task[]): Record<TaskStatus, Task[]> {
-  const groups: Record<TaskStatus, Task[]> = { TODO: [], IN_PROGRESS: [], DONE: [] };
+  const groups: Record<TaskStatus, Task[]> = {
+    TODO: [],
+    IN_PROGRESS: [],
+    DONE: [],
+  };
   for (const task of items) groups[task.status].push(task);
   return groups;
 }
@@ -26,5 +30,9 @@ export function localToday(): string {
 
 // A finished task is never overdue, however late it was finished.
 export function isOverdue(task: Task, today: string): boolean {
-  return task.status !== "DONE" && task.dueDate !== null && task.dueDate.slice(0, 10) < today;
+  return (
+    task.status !== "DONE" &&
+    task.dueDate !== null &&
+    task.dueDate.slice(0, 10) < today
+  );
 }
