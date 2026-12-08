@@ -12,7 +12,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 echo "==> base packages"
 apt-get update -qq
-apt-get install -y -qq ca-certificates curl gnupg git
+apt-get install -y -qq ca-certificates curl gnupg git unzip
 
 echo "==> docker engine, from Docker's apt repository"
 # Not Ubuntu's docker.io package: it lags behind and ships Compose v1, whose
@@ -56,6 +56,18 @@ https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cl
 apt-get update -qq
 apt-get install -y -qq gh
 
+echo "==> aws cli v2"
+# Not Ubuntu's awscli package: that is v1, which has no SSO sessions. Sign-in
+# is through IAM Identity Center (`aws sso login --use-device-code`), so no
+# access keys are ever stored on this machine.
+if ! command -v aws >/dev/null; then
+  tmp=$(mktemp -d)
+  curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o "$tmp/awscliv2.zip"
+  unzip -q "$tmp/awscliv2.zip" -d "$tmp"
+  "$tmp/aws/install"
+  rm -rf "$tmp"
+fi
+
 echo
 echo "==> provisioned"
 docker --version
@@ -64,5 +76,6 @@ node --version
 pnpm --version
 git --version
 gh --version | head -1
+aws --version
 echo
 echo "Next: vagrant ssh, then clone the repo into ~/task-manager"

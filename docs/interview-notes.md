@@ -1783,3 +1783,108 @@ at scale a **merge queue** does this serially for you.
 ✗  A green, B green  → merge A → merge B   → main red (tested separately)
 ✓  A green, B green  → merge A → update B, CI on A+B → merge B → main green
 ```
+
+### What is the deploy artefact, and why not `git pull` on the server?
+
+An image, built once per commit in CI and pushed to a registry. Every
+environment runs those exact bytes (**build once, deploy many**). Building on
+the server means production runs an image CI never tested, competes with the
+live app for CPU, needs repo access and build tools, and makes rollback a
+rebuild that may not reproduce yesterday's image.
+
+**In my project (1.8d):** `publish.yml` runs on push to `main` and pushes `api`,
+`migrate` and `web` to GHCR. `migrate` is its own image because the server has no
+source to run migrations from.
+
+### How do you tag images, and why not `latest`?
+
+By full commit SHA. A tag is a movable pointer to a digest; `latest` is a tag
+nobody moves on purpose, so `:latest` answers neither "what is running?" nor
+"what do I roll back to?". A SHA tag answers both. Even a SHA tag is immutable
+only by convention - re-running the build pushes new bytes under it - so the
+strictest deploys pin `image@sha256:<digest>`. The
+`org.opencontainers.image.revision` label stamps the commit inside the image.
+
+```yaml
+tags: |
+  ghcr.io/${{ github.repository }}-api:${{ github.sha }}   # deploys use this
+  ghcr.io/${{ github.repository }}-api:main                # convenience only
+```
+
+### Why a separate workflow to publish, and why not cancel in-progress runs?
+
+Permissions: the PR workflow runs PR code with `contents: read`; only the
+post-merge workflow gets `packages: write`, so untrusted code never runs with a
+token that can push. `GITHUB_TOKEN` expires with the run - no stored PAT.
+`cancel-in-progress: false` because a cancelled publish leaves that commit with
+no image - undeployable, and impossible to roll back to.
+
+**In my project:** merge commit `910458b` → three images in 3 min 25 s, pulled
+anonymously by SHA to prove they're public. Cache scopes are shared with
+`ci.yml` because PRs can read caches written on `main`, not the reverse.
+
+## 12. Cloud accounts and access (AWS)
+
+### What do you do first with a new AWS account?
+
+Lock down root and stop using it: MFA on root, no root access keys, then an
+everyday admin identity with its own MFA. Set a budget alert before creating
+any resource. Root is for billing settings and recovery only - IAM policies
+can't restrict it, so it's the one identity nothing can contain.
+
+**In my project (1.9, account setup):** root with MFA; one Identity Center user
+with `AdministratorAccess`; zero IAM users; a $20/month budget with actual and
+forecast alerts. Billing data is hidden from every IAM identity, admins
+included, until root activates "IAM user and role access to Billing
+information".
+
+### IAM user or IAM Identity Center - which for humans?
+
+Identity Center. The difference is the CLI credential: an IAM user's access key
+is long-lived and sits in plain text in `~/.aws/credentials`; Identity Center
+issues credentials through `aws sso login` that expire within hours. A leaked
+IAM key works until someone notices; a leaked session dies on its own.
+
+A **permission set** is a template; assigning it to an account provisions a
+real IAM role (`AWSReservedSSO_<set>_<hash>`) that the user assumes at sign-in.
+
+```ini
+# ~/.aws/config - no secrets; ~/.aws/credentials doesn't exist
+[profile tm-admin]
+sso_session = pleasantvik
+sso_role_name = AdministratorAccess
+[sso-session pleasantvik]
+sso_start_url = https://d-90666903c2.awsapps.com/start
+```
+
+Trap: from a VM or SSH session, `aws sso login` needs `--use-device-code`;
+the default flow waits for a browser redirect to localhost that never arrives.
+
+### How do you read `aws sts get-caller-identity`?
+
+```text
+arn:aws:sts::416298942725:assumed-role/AWSReservedSSO_AdministratorAccess_9f8f…/Gator
+```
+
+`sts` - a session from the Security Token Service, not a permanent identity;
+`assumed-role` - holding a role temporarily; the role name - which permissions;
+`/Gator` - the session name, which is what CloudTrail records, so a shared role
+still traces to a person. It needs no permissions, so it's the first command
+when credentials misbehave.
+
+### What do the access key prefixes tell you?
+
+`AKIA` - long-lived access key; `ASIA` - temporary (STS) key; `AIDA` - IAM user
+ID; `AROA` - role ID. A leaked `AKIA` is the emergency: bots scrape public repos
+within minutes. Deactivate and delete the key, read CloudTrail for what it did,
+look for IAM users or keys the attacker created to keep access, and check every
+region for resources. A leaked `ASIA` key works until it expires - "Revoke
+active sessions" on the role denies every credential issued before now.
+
+### Passkey or authenticator-app code for MFA?
+
+A passkey is phishing-resistant: the browser only uses it on the real domain,
+so a lookalike sign-in page gets nothing, whereas a 6-digit code can be typed
+into a fake page and replayed within its window. Trap: a passkey lives in one
+device's profile - register a second factor, and know who can reset it (root,
+for an Identity Center user).
