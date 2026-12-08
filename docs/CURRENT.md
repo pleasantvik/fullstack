@@ -1,10 +1,10 @@
 # Where we are
 
 **Active milestone:** 1 — September, the delivery spine
-**Active increment:** 1.7 closed. Next: **1.8 — CI**
+**Active increment:** 1.8 closed. Next: **1.9 — Server and Nginx**
 **Schedule:** Milestone 1 runs into mid-October. The month names in the roadmap
 are ordering, not deadlines — see the note at the top of `docs/roadmap.md`.
-**Last updated:** 2026-11-16
+**Last updated:** 2026-12-08
 
 ## Start here next session
 
@@ -38,28 +38,30 @@ measuring** - it holds port 5173 and serves an old build that looks almost
 right (it fooled us once). `strictPort` makes the dev server refuse the port
 rather than quietly moving to 5174.
 
-**First: is the 1.7g PR merged?** (`feat/1.7g-clean-checkout`: the
-`.env.example` fixes, the "set but empty" check, NODE_ENV pinned in Compose,
-and the 1.7 close-out.) Merge it, then branch for 1.8 from `origin/main`.
+**First: is the 1.8 close-out PR merged?** (`docs/1.8-close-out`: milestone
+note, post, system overview, this file.) Merge it, then branch for 1.9.
 
-Read the "What I'd do differently" in the 1.7 milestone note - drafted from
-three candidates; confirm or rewrite it in your own words.
+**1.8 in one paragraph:** every PR runs `checks` (type-aware lint, type-check,
+10 Vitest tests) and builds both images; `main` refuses a merge until all three
+are green - no bypass, branches up to date. A required check is matched by
+name: rename a job in `ci.yml` and update the ruleset in the same sitting, or
+every PR waits forever. Every merge to `main` pushes `api`, `migrate` and `web`
+to GHCR as `ghcr.io/pleasantvik/fullstack-<image>:<full SHA>` - public, so the
+server pulls without credentials. Details in the milestone note and
+`docs/interview-notes.md` section 11.
 
-**1.7 in one paragraph:** the whole stack runs in containers - Postgres, a
-`migrate` job, the API, and nginx serving the web app with `/api` proxied on the
-same origin (ADR 0010). `docker compose up -d --build` on a fresh clone with a
-`.env` from the template works end to end (1.7g). Numbers and lessons in the
-milestone note and `docs/interview-notes.md` section 10.
+Then **1.9 — Server and Nginx**: EC2, security groups, Docker, Nginx in front,
+TLS via certbot, DNS on an Elastic IP. **The first deploy is by hand, every
+command written down** - that becomes `docs/runbook.md`. It pulls the SHA-tagged
+images from 1.8; it never builds on the server. Blocked on two decisions that
+are yours: an **AWS account and region**, and a **domain name** (TLS needs one).
 
-Then **1.8 — CI**: GitHub Actions on every PR (install, lint, type-check, test,
-build), and on merge to main build and push tagged images to GHCR; required
-status checks on `main`. Concept focus: the deploy artefact is an image, not a
-`git pull`, and how to tag it. Things 1.8 has to create first, because they
-do not exist yet: a linter/formatter, and at least one test (`task-rules.ts`
-is the easy first target). The API has no `typecheck` script - the root
-`pnpm typecheck` silently skips it.
+**Format-on-save is on in your editor with no committed formatter** - it
+rewrote 18 lines of a one-line change in 1.8c. Turn it off for this repo, or
+do the Prettier follow-up first.
 
-Open from 1.7: ~170 MB of Prisma CLI in the runtime image (no longer needed -
+Open from 1.7 and 1.8: actions not pinned by SHA; no Prettier; no GHCR
+retention policy (three images per merge, never deleted); ~170 MB of Prisma CLI in the runtime image (no longer needed -
 migrations have their own target); base images not pinned by digest; a BuildKit
 cache mount for the pnpm store; `X-Powered-By: Express`; CORS removable once 1.9
 proves the proxied path; forwarded headers to trust deliberately.
@@ -89,10 +91,8 @@ Known quirks, deliberately not fixed:
 
 - `Database connection closed` does not appear on Ctrl+C in development
 - A fresh clone must run `pnpm --filter api db:generate` before it type-checks
-- No formatter or linter yet - belongs with CI in 1.8 (the web app has no tests either; `task-rules.ts` is the first easy target)
 - No absolute session lifetime on refresh token chains (ADR 0006)
 - Search uses `ILIKE '%term%'`, which no B-tree index helps. Milestone 5
-- No tests yet. 1.8 is where CI needs something to run
 
 ## Environment rules, learned the hard way
 
@@ -111,6 +111,14 @@ means the VM. Pasting VM commands into Windows cost an hour once already.
   including small doc changes.
 
 ## Recently completed
+
+**1.8 — CI (a-d).** Type-aware ESLint (16 problems → 0, one a real 500),
+Vitest in both apps, a PR workflow with cached image builds (2 min 48 s → 19 s),
+required checks proven by PR #31, and SHA-tagged images published to GHCR on
+merge.
+
+**1.7 — Containerise (a-g).** Postgres, a `migrate` job, the API and nginx in
+Compose; same-origin `/api` (ADR 0010); proven from a clean checkout.
 
 **1.6 — Frontend (a-g).** React + Vite + Tailwind 4 web app against the local
 API: auth in httpOnly cookies (ADR 0008) with a single-flight refresh, TanStack

@@ -613,8 +613,7 @@ My own errors in teaching, corrected on the record: argon2 does have a musl
 build (the alpine reasoning was overstated), and my suggested
 `Object.keys(dto)` empty check would never have fired under ES2023 class fields.
 
-**What I'd do differently:** *(drafted from three candidates - Adedayo,
-confirm or edit before merging)*
+**What I'd do differently:**
 
 - Branch before the first commit, every time - `git status -sb` before each
   commit would have caught both wrong-branch mistakes.
@@ -628,6 +627,65 @@ confirm or edit before merging)*
 migrations have their own target; base images not pinned by digest; a BuildKit
 cache mount for the pnpm store; `X-Powered-By: Express`; CORS can go once 1.9
 proves the proxied path; trusting forwarded headers deliberately.
+
+
+### 1.8 — CI *(2026-12-08)*
+
+Four slices: 1.8a the checks themselves (type-check, lint, tests), 1.8b a PR
+workflow, 1.8c required status checks on `main`, 1.8d images published on
+merge.
+
+**What I built:** every pull request runs `checks` (lint, type-check, tests on
+a fresh runner) and builds both images, and `main` refuses a merge until all
+three are green - proven by a throwaway PR (#31) with one broken assertion.
+Every merge to `main` pushes `api`, `migrate` and `web` to GHCR tagged with the
+full commit SHA. The deploy artefact is now an image, not a `git pull`.
+
+| Measured | Before | After |
+|---|---|---|
+| Lint problems | never run | 16 → 0 |
+| Unit tests | 0 | 10 (3 api, 7 web) |
+| `images (api)` on a PR, cold → warm cache | 2 min 48 s | 19 s |
+| `images (web)` on a PR, cold → warm cache | 1 min 44 s | 15 s |
+| `checks` job | - | 41 s |
+| Publish on merge (three images) | - | 3 min 25 s |
+
+*Decisions:* type-aware ESLint (`recommendedTypeChecked`) rather than syntax-only;
+Vitest in both apps; lint, type-check and test as separate steps; images built
+on the PR but pushed only from `main`, in a separate workflow that alone holds
+`packages: write`; `GITHUB_TOKEN` rather than a stored token; full-SHA tags,
+`:main` as a convenience nothing deploys; `migrate` published as its own image;
+publish runs queue rather than cancel; checks required by name, sourced from
+GitHub Actions, no bypass, branches up to date.
+
+**What broke, and why:**
+
+1. *A type-check that checked nothing.* The API had no `typecheck` script, so
+   the root `pnpm typecheck` silently skipped it - green since 1.3.
+2. *The linter found a real bug on its first run.* `req.cookies` is `any`;
+   cookie-parser turns a `j:`-prefixed value into an object, and the hash
+   threw - a 500 anyone could trigger. Fixed with `refreshCookie`, pinned by a
+   regression test.
+3. *A fresh runner has nothing the repo doesn't contain.* The Prisma client is
+   generated and gitignored, so CI generates it as an explicit step.
+4. *Node 20 deprecation annotations* on every action - moved each to its
+   current major; a version is also a choice of runtime.
+5. *Format-on-save rewrote 18 lines* of a one-line change. No formatter is
+   committed, so the editor's defaults win.
+
+**What I'd do differently:** *(drafted by Claude from four candidates,
+accepted as-is - rewrite when one of them bites)*
+
+- Prove every check can fail before trusting its green. The API's type-check
+  passed from 1.3 to 1.8 because it never ran.
+- Lint from the first line of code. 16 problems at 1.8, one of them a 500,
+  would have been zero problems found one at a time since 1.3.
+- Commit a formatter with the linter. Without one, the editor's defaults
+  decide, and diffs carry noise nobody wrote on purpose.
+
+**Open:** pin actions by commit SHA; Prettier, as one format-everything commit;
+the Prisma CLI in the runtime image; base images by digest; a GHCR retention
+policy - every merge now adds three images, and nothing deletes them.
 
 
 ---
