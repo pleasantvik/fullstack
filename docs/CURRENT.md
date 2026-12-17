@@ -1,10 +1,10 @@
 # Where we are
 
 **Active milestone:** 1 — September, the delivery spine
-**Active increment:** 1.8 closed. Next: **1.9 — Server and Nginx**
+**Active increment:** 1.9 — Server and Nginx. 1.9a done; next **1.9b — security group**
 **Schedule:** Milestone 1 runs into mid-October. The month names in the roadmap
 are ordering, not deadlines — see the note at the top of `docs/roadmap.md`.
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-17
 
 ## Start here next session
 
@@ -38,8 +38,11 @@ measuring** - it holds port 5173 and serves an old build that looks almost
 right (it fooled us once). `strictPort` makes the dev server refuse the port
 rather than quietly moving to 5174.
 
-**First: is the 1.8 close-out PR merged?** (`docs/1.8-close-out`: milestone
-note, post, system overview, this file.) Merge it, then branch for 1.9.
+**Before any AWS command, sign in** (the session lasts 8 hours):
+
+    export AWS_PROFILE=tm-admin
+    aws sso login --use-device-code    # approve in Windows with the passkey
+    aws sts get-caller-identity        # Arn must end .../Gator
 
 **1.8 in one paragraph:** every PR runs `checks` (type-aware lint, type-check,
 10 Vitest tests) and builds both images; `main` refuses a merge until all three
@@ -50,11 +53,22 @@ to GHCR as `ghcr.io/pleasantvik/fullstack-<image>:<full SHA>` - public, so the
 server pulls without credentials. Details in the milestone note and
 `docs/interview-notes.md` section 11.
 
-Then **1.9 — Server and Nginx**: EC2, security groups, Docker, Nginx in front,
-TLS via certbot, DNS on an Elastic IP. **The first deploy is by hand, every
-command written down** - that becomes `docs/runbook.md`. It pulls the SHA-tagged
-images from 1.8; it never builds on the server. Blocked on two decisions that
-are yours: an **AWS account and region**, and a **domain name** (TLS needs one).
+**1.9 so far:** 1.9a (PR #35) - AWS account baseline and CLI. Root has MFA and
+is for billing and recovery only; the everyday identity is **Gator**, an IAM
+Identity Center user (passkey MFA) with the `AdministratorAccess` permission
+set; **zero IAM users, no access keys anywhere**. Region `us-east-1`. A $20/month
+budget emails on actual and forecast spend. AWS CLI v2 in the VM (added to
+`provision.sh`), profile `tm-admin` in `~/.aws/config`. Interview notes section 12.
+
+**Next: 1.9b - security group**, created before the instance: which ports the
+internet reaches. Open decision: SSH (22) open, limited to your IP, or closed
+with SSM Session Manager instead. This starts `docs/runbook.md` - every command
+written down. Then the EC2 instance (`t4g.small` planned, ~$17/month with the
+Elastic IP), Docker, and a first deploy over HTTP pulling the SHA-tagged images.
+
+**Domain:** `pleasantvik.com` is available at Namecheap ($12.08 first year,
+$15.98 renewal). Buy it before the TLS step - privacy on, auto-renew on, no
+add-ons, no DNS changes until the Elastic IP exists.
 
 **Format-on-save is on in your editor with no committed formatter** - it
 rewrote 18 lines of a one-line change in 1.8c. Turn it off for this repo, or
@@ -188,8 +202,9 @@ correction to its original reasoning, and the known NEM-backend constraint.
   work.
 - VM memory is 4GB. Raise to 6-8GB before Milestone 4, which runs two API
   instances plus Redis, a worker and Grafana.
-- Domain name for production not chosen yet (needed by increment 1.9)
-- AWS account and region not set up yet (needed by increment 1.9)
+- Domain `pleasantvik.com` not bought yet (needed at the 1.9 TLS step)
+- Add the authenticator app as a second MFA device for Gator (the passkey
+  lives in one Windows profile)
 
 ---
 

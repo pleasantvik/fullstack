@@ -1888,3 +1888,49 @@ so a lookalike sign-in page gets nothing, whereas a 6-digit code can be typed
 into a fake page and replayed within its window. Trap: a passkey lives in one
 device's profile - register a second factor, and know who can reset it (root,
 for an Identity Center user).
+
+### What is a security group, and what does "stateful" mean?
+
+A firewall attached to an instance's network interface, enforced by AWS
+outside the instance - nothing on the server can turn it off. Inbound is
+deny-by-default; outbound is allow-all by default (AWS adds that egress rule to
+every new group). Stateful: a reply to a connection the server opened is let
+back in automatically, so there are no rules for return traffic. Network ACLs,
+by contrast, are stateless and need both directions written.
+
+**In my project (1.9b):** `tm-web` allows tcp 80 from `0.0.0.0/0` and nothing
+else inbound; 443 is added at the TLS step. Not the VPC's `default` group,
+whose rules let all its members reach each other. Trap: `authorize-…-ingress`
+**adds** a rule - "fixing" one by authorising another leaves the old one open,
+so verify the whole group after every change.
+
+```bash
+aws ec2 describe-security-groups --group-ids "$SG_ID" \
+  --query 'SecurityGroups[0].{Inbound:IpPermissions[].[FromPort,IpRanges[].CidrIp],Outbound:IpPermissionsEgress[].IpProtocol}'
+# Inbound [[80, ["0.0.0.0/0"]]]   Outbound ["-1"]
+```
+
+### Why isn't a host firewall (ufw) enough with Docker?
+
+Docker writes its own iptables rules for published ports, and they are
+evaluated before ufw's - a `ports: "5432:5432"` line publishes Postgres on every
+interface regardless of ufw. The security group sits outside the host, so it
+still blocks it. Defence in depth: the production Compose file never publishes
+the database, **and** the security group doesn't allow the port; a breach needs
+both mistakes.
+
+### How do you get a shell on a production server without SSH?
+
+SSM Session Manager (ADR 0011). `amazon-ssm-agent` on the instance makes an
+**outbound** HTTPS connection to Systems Manager; `aws ssm start-session`
+reaches the instance through it. No inbound port 22, IAM authentication with
+MFA instead of a key file, every session in CloudTrail under the person's
+name. CI deploys with `aws ssm send-command` using GitHub OIDC - no SSH key in
+secrets. Costs: an instance profile with `AmazonSSMManagedInstanceCore`, the
+Session Manager plugin on the client, and if the agent dies the only way in is
+the EC2 serial console. Trap: removing the default egress rule without
+allowing HTTPS to the SSM endpoints cuts the agent off - and you with it.
+
+**Why not SSH limited to my IP?** A home IP changes (and under CGNAT is
+shared), and CI runners' IP ranges are many and changing - so in practice it
+reopens to everyone.
