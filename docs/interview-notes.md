@@ -1934,3 +1934,36 @@ allowing HTTPS to the SSM endpoints cuts the agent off - and you with it.
 **Why not SSH limited to my IP?** A home IP changes (and under CGNAT is
 shared), and CI runners' IP ranges are many and changing - so in practice it
 reopens to everyone.
+
+### How does code on an EC2 instance get AWS credentials?
+
+An **instance profile**: a container holding one IAM role, attached at launch.
+The Instance Metadata Service (`169.254.169.254`, reachable only from the
+instance) serves temporary credentials for that role, rotated automatically;
+the SDKs and CLI find them without configuration. Never `aws configure` with an
+access key on a server - a long-lived key on the internet-facing machine.
+
+A role has two policies: the **permissions policy** (what it may do) and the
+**trust policy** (who may assume it). The console creates the instance profile
+for you; the CLI and Terraform do not.
+
+**In my project (1.9c):** role `tm-ec2`, trusted by `ec2.amazonaws.com`, with
+only `AmazonSSMManagedInstanceCore` - the blast radius of a compromised server
+is "can talk to SSM". Trap: a valid trust policy naming the wrong service
+(copied from a Lambda role) passes every command; the instance boots, serves
+traffic, and never appears in SSM - `TargetNotConnected` that looks like a
+network fault. Check `get-role --query Role.AssumeRolePolicyDocument` first.
+
+```json
+{ "Effect": "Allow",
+  "Principal": { "Service": "ec2.amazonaws.com" },
+  "Action": "sts:AssumeRole" }
+```
+
+### What is IMDSv2, and why require it?
+
+IMDSv1 answers any plain GET to `169.254.169.254`. If the app can be made to
+fetch an attacker-chosen URL (SSRF), the attacker reads the role's credentials
+through it - the 2019 Capital One breach. IMDSv2 needs a session token from a
+`PUT` first, with a hop limit, which a typical SSRF can't produce. Set at launch
+with `HttpTokens=required`.
