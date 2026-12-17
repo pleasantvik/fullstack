@@ -73,6 +73,70 @@ server must reach apt, GHCR and Systems Manager).
 **Undo:** `aws ec2 delete-security-group --group-id "$SG_ID"` (refused while an
 instance still uses it).
 
+## 2. Instance profile
+
+Credentials for the SSM agent, without a key on the server: the instance gets
+temporary credentials for this role from the metadata service, rotated
+automatically. Three resources - the role (what it may do), its trust policy
+(who may use it: the EC2 service), and the instance profile (the container a
+launch attaches; it holds one role). Free.
+
+Nothing beyond SSM. Permissions for later features (S3 in Milestone 2) are
+added when those features are.
+
+```bash
+aws iam create-role --role-name tm-ec2 \
+  --description "task-manager web server: SSM agent (ADR 0011)" \
+  --tags Key=Project,Value=task-manager \
+  --assume-role-policy-document '{
+    "Version": "2012-10-17",
+    "Statement": [{
+      "Effect": "Allow",
+      "Principal": { "Service": "ec2.amazonaws.com" },
+      "Action": "sts:AssumeRole"
+    }]
+  }' \
+  --query Role.Arn --output text
+```
+
+Expect: `arn:aws:iam::416298942725:role/tm-ec2`
+
+```bash
+aws iam attach-role-policy --role-name tm-ec2 \
+  --policy-arn arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+```
+
+Expect: no output. Silence is success.
+
+The console makes the instance profile for you when you create an EC2 role;
+the CLI does not:
+
+```bash
+aws iam create-instance-profile --instance-profile-name tm-ec2 \
+  --tags Key=Project,Value=task-manager \
+  --query InstanceProfile.Arn --output text
+aws iam add-role-to-instance-profile --instance-profile-name tm-ec2 --role-name tm-ec2
+```
+
+Expect: `arn:aws:iam::416298942725:instance-profile/tm-ec2`, then no output.
+
+Verify:
+
+```bash
+aws iam get-instance-profile --instance-profile-name tm-ec2 \
+  --query 'InstanceProfile.Roles[].RoleName' --output text
+aws iam list-attached-role-policies --role-name tm-ec2 \
+  --query 'AttachedPolicies[].PolicyName' --output text
+```
+
+Expect: `tm-ec2`, then `AmazonSSMManagedInstanceCore` - and nothing else.
+
+**Undo** (in this order - each is refused while the next still depends on it):
+`aws iam remove-role-from-instance-profile --instance-profile-name tm-ec2 --role-name tm-ec2`,
+`aws iam delete-instance-profile --instance-profile-name tm-ec2`,
+`aws iam detach-role-policy --role-name tm-ec2 --policy-arn arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore`,
+`aws iam delete-role --role-name tm-ec2`.
+
 ## Resources
 
 IDs are not secrets; they are what later steps and the deploy script need.
@@ -82,3 +146,5 @@ IDs are not secrets; they are what later steps and the deploy script need.
 | Default VPC | `vpc-07be8f8eba0b23219` | existing |
 | Security group `tm-web` | `sg-0464a198badf36beb` | 2026-12-17 |
 | Inbound rule: tcp 80 from `0.0.0.0/0` | `sgr-0868af16a7e9a555c` | 2026-12-17 |
+| IAM role `tm-ec2` | `arn:aws:iam::416298942725:role/tm-ec2` | 2026-12-17 |
+| Instance profile `tm-ec2` | `arn:aws:iam::416298942725:instance-profile/tm-ec2` | 2026-12-17 |
